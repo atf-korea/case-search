@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>판례검색 AI — 자연어로 판례를 찾고 AI로 핵심을 파악하세요</title>
+<style>
+  :root{
+    --bg:#f7f8fb; --card:#ffffff; --ink:#1f2430; --muted:#6b7280;
+    --brand:#2b5fd6; --brand-dark:#1d44a8;
+    --line:#e6e9f0; --soft:#eef2fb; --ok:#1a9f6b; --warn:#e0533d;
+    --shadow:0 1px 3px rgba(20,30,60,.08), 0 6px 24px rgba(20,30,60,.06);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:"Pretendard",-apple-system,BlinkMacSystemFont,"Malgun Gothic","맑은 고딕",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+  /* Header */
+  header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:24px;height:62px}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;color:var(--brand-dark)}
+  .logo .em{font-size:22px}
+
+  /* Hero / Search */
+  .hero{padding:48px 0 18px;text-align:center}
+  .hero h1{font-size:34px;font-weight:800;letter-spacing:-.5px;line-height:1.25}
+  .hero h1 .hl{color:var(--brand)}
+  .hero p.sub{margin-top:12px;color:var(--muted);font-size:15.5px}
+
+  .search-box{max-width:820px;margin:24px auto 0;background:var(--card);border:1.5px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:18px}
+  .search-box textarea{width:100%;border:none;outline:none;resize:none;font-size:16px;line-height:1.55;color:var(--ink);background:transparent;min-height:96px}
+  .search-box textarea::placeholder{color:#9aa1ad}
+  .sb-foot{display:flex;align-items:center;gap:10px;margin-top:8px}
+  .sb-foot .hint{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+  .sb-foot .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .btn{padding:11px 20px;border-radius:11px;font-weight:700;font-size:14.5px;transition:.15s;display:inline-flex;align-items:center;gap:6px}
+  .btn-primary{background:var(--brand);color:#fff}
+  .btn-primary:hover{background:var(--brand-dark)}
+  .btn-ghost{border:1px solid var(--line);color:#3a4150}
+  .btn-ghost:hover{background:var(--soft)}
+
+  .ai-keys{margin:18px auto 0;max-width:820px;display:none;flex-wrap:wrap;gap:8px;align-items:center}
+  .ai-keys.show{display:flex}
+  .ai-keys .lab{font-size:13px;font-weight:700;color:var(--brand-dark)}
+  .kbadge{font-size:13px;padding:6px 12px;border-radius:8px;background:#eaf1ff;color:var(--brand-dark);font-weight:600;border:1px solid #d4e2ff}
+  .kbadge.sim{background:#f6f4ff;color:#6a4ec7;border-color:#e3deff}
+
+  /* Result */
+  .result{max-width:880px;margin:26px auto 0;display:none}
+  .result.show{display:block;animation:fade .3s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  .rcount{color:var(--muted);font-size:13px;margin-bottom:14px;text-align:right}
+  .case{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,30,60,.04);transition:.15s}
+  .case:hover{border-color:#cfd9f5;box-shadow:var(--shadow)}
+  .case-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .ctag{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:6px;letter-spacing:.2px}
+  .ctag.대법원{background:#ffe9e6;color:#c0392b}
+  .ctag.고등{background:#fff4e0;color:#b5680f}
+  .ctag.지방{background:#e8f7ef;color:#1a7a4f}
+  .ctag.헌재{background:#f0eaff;color:#6a4ec7}
+  .ctype{font-size:12px;color:var(--muted);font-weight:600}
+  .case .ctitle{font-size:17px;font-weight:800;margin:9px 0 6px;letter-spacing:-.2px}
+  .case .cnum{font-size:13px;color:var(--brand-dark);font-weight:600}
+  .case .cdate{font-size:12.5px;color:var(--muted);margin-left:8px}
+  .case .csum{font-size:14.5px;color:#3a4150;margin-top:8px;background:var(--soft);padding:11px 14px;border-radius:10px;border-left:3px solid var(--brand)}
+  .case .cbody{font-size:14px;color:#444b5a;margin-top:9px}
+  .case .cbody .hl{background:#fff2a8;padding:0 2px;border-radius:2px;font-weight:600}
+
+  /* Categories */
+  .section{margin:54px auto 0}
+  .section h2{font-size:22px;font-weight:800;letter-spacing:-.3px;margin-bottom:4px}
+  .section .desc{color:var(--muted);font-size:14.5px;margin-bottom:18px}
+  .cat-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+  .cat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px;transition:.15s}
+  .cat:hover{border-color:#cfd9f5;box-shadow:var(--shadow);transform:translateY(-2px)}
+  .cat .ic{font-size:26px}
+  .cat h3{font-size:16px;font-weight:800;margin:8px 0 12px}
+  .cat a{display:block;font-size:13.5px;padding:6px 10px;border-radius:7px;color:#4a5160;transition:.12s;font-weight:500;cursor:pointer}
+  .cat a:hover{background:var(--soft);color:var(--brand-dark)}
+
+  .notice{margin-top:40px;background:#fff;border:1px solid #ffe0d6;border-left:4px solid var(--warn);border-radius:10px;padding:14px 18px;font-size:13.5px;color:#8a3a2c;display:flex;gap:9px;align-items:flex-start}
+  .notice b{color:var(--warn)}
+
+  /* Footer */
+  footer{margin-top:40px;background:#fff;border-top:1px solid var(--line);padding:28px 0 40px}
+  .copyright{font-size:12.5px;color:#9aa1ad}
+
+  /* Toast */
+  .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(20px);background:#1f2430;color:#fff;padding:11px 18px;border-radius:10px;font-size:13.5px;font-weight:600;opacity:0;transition:.25s;z-index:80;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:860px){
+    .cat-grid{grid-template-columns:repeat(2,1fr)}
+    .hero h1{font-size:26px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="#"><span class="em">⚖️</span> 판례검색 AI</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- Hero -->
+  <section class="hero">
+    <h1>판례를 검색하고, <span class="hl">AI로 핵심</span>을 파악하세요</h1>
+    <p class="sub">사연을 자연어로 적어주세요. AI가 법률 키워드를 추출해 보유한 전체 판례에서 관련 사례를 찾아드립니다.</p>
+
+    <div class="search-box">
+      <textarea id="q" placeholder="예) 임대차 계약 만료 후에도 세입자가 보증금을 돌려주지 않고 나가지 않아요. 명도소송을 해야 할까요?"></textarea>
+      <div class="sb-foot">
+        <span class="hint">✨ 자연어 입력 · 유사어 확장 · ⚡ 빠른 응답</span>
+        <div class="right">
+          <button class="btn btn-ghost" id="clearBtn">초기화</button>
+          <button class="btn btn-primary" id="searchBtn">🔍 판례 검색</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ai-keys" id="aiKeys"></div>
+  </section>
+
+  <!-- Result -->
+  <section class="result" id="result">
+    <div class="rcount" id="rcount"></div>
+    <div id="caseList"></div>
+  </section>
+
+  <!-- Categories -->
+  <section class="section" id="cats">
+    <h2>📂 쟁점별 판례 찾기</h2>
+    <p class="desc">주요 법률 분야별 쟁점 키워드로 빠르게 검색하세요.</p>
+    <div class="cat-grid" id="catGrid"></div>
+  </section>
+
+  <div class="notice">⚠️ <div><b>안내</b> 본 서비스는 참고용 판례 검색 도구이며, 법적 효력이나 법률 자문을 대체할 수 없습니다. 중요한 사안은 반드시 변호사와 상담하세요. 판례 데이터는 국가법령정보센터 출처를 기반으로 합니다.</div></div>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="copyright">© 2026 판례검색 AI. 참고용이며 법적 자문을 대체하지 않습니다. 데이터 출처: 국가법령정보센터(law.go.kr)</div>
+  </div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* 데이터/키워드 추출은 모두 백엔드(server.js /api/cases)에서 처리합니다.
+   프론트는 검색어를 보내고 응답(키워드 + 판례 목록)만 표시합니다. */
+
+const $=s=>document.querySelector(s);
+const elKeys=$("#aiKeys"),elResult=$("#result"),elList=$("#caseList"),elCount=$("#rcount");
+let state={keys:[],searchedCases:[],loading:false};
+
+function highlight(text,keys){
+  if(!text) return "";
+  let html = text;
+  [...keys].sort((a,b)=>b.length-a.length).forEach(k=>{
+    if(k.length<2) return;
+    const re = new RegExp("("+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","g");
+    html = html.replace(re,"<span class='hl'>$1</span>");
+  });
+  return html;
+}
+
+function renderKeys(keys, sim){
+  if(!keys.length){elKeys.classList.remove("show");elKeys.innerHTML="";return;}
+  elKeys.innerHTML = `<span class="lab">🤖 AI 추출 키워드:</span>` +
+    keys.map(k=>`<span class="kbadge">${k}</span>`).join("") +
+    (sim&&sim.length? `<span class="lab" style="margin-left:6px">유사어:</span>`+sim.map(s=>`<span class="kbadge sim">${s}</span>`).join("") : "");
+  elKeys.classList.add("show");
+}
+
+function renderCases(source){
+  const list = state.searchedCases;
+  const srcTxt = source ? ` · 출처: ${source}` : "";
+  elCount.textContent = `검색결과 ${list.length}건${srcTxt}`;
+  if(!list.length){
+    elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">📭 일치하는 판례가 없습니다. 다른 사연으로 다시 검색해 보세요.</div>`;
+    return;
+  }
+  elList.innerHTML = list.map(c=>{
+    const body = highlight(c.body, state.keys);
+    return `<div class="case">
+      <div class="case-top">
+        <span class="ctag ${c.court}">${c.court}</span>
+        <span class="ctype">${c.type}</span>
+      </div>
+      <div class="ctitle">${c.title}</div>
+      <span class="cnum">${c.num}</span><span class="cdate">${c.date}</span>
+      <div class="cbody">${body}</div>
+    </div>`;
+  }).join("");
+}
+
+/* ---------- 검색: 백엔드 /api/cases 호출 ---------- */
+async function doSearch(text){
+  text = (text||$("#q").value).trim();
+  if(!text){ toast("사연을 입력해주세요."); return; }
+  if(state.loading) return;
+  state.loading = true;
+  elResult.classList.add("show");
+  elCount.textContent = "검색 중...";
+  elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">🔍 관련 판례를 검색하고 있습니다...</div>`;
+  elKeys.classList.remove("show");
+  try{
+    const r = await fetch(`/api/cases?q=${encodeURIComponent(text)}`);
+    const data = await r.json();
+    state.keys = data.keywords || [];
+    state.searchedCases = data.cases || [];
+    renderKeys(state.keys, data.simKeywords);
+    renderCases(data.source);
+    elResult.scrollIntoView({behavior:"smooth",block:"start"});
+  }catch(e){
+    elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--warn)">⚠️ 검색 중 오류가 발생했습니다. 서버가 실행 중인지 확인하세요.</div>`;
+  }finally{
+    state.loading = false;
+  }
+}
+
+/* ---------- 카테고리(쟁점별) 검색 ---------- */
+const CATS=[
+  {ic:"⚖️",name:"민사",kw:["손해배상","계약위반","불법행위","채무불이행"]},
+  {ic:"🏠",name:"부동산",kw:["전세보증금","전세사기","명도소송","재개발","보상"]},
+  {ic:"👷",name:"노동",kw:["부당해고","임금체불","직장괴롭힘","산업재해"]},
+  {ic:"💍",name:"가족",kw:["이혼","위자료","양육권","상속","유류분"]},
+  {ic:"🚔",name:"형사",kw:["사기","폭행","명예훼손","스토킹"]},
+];
+$("#catGrid").innerHTML = CATS.map(c=>`
+  <div class="cat">
+    <div class="ic">${c.ic}</div><h3>${c.name}</h3>
+    ${c.kw.map(k=>`<a data-kw="${k}">${k}</a>`).join("")}
+  </div>`).join("");
+$("#catGrid").addEventListener("click",e=>{
+  const a = e.target.closest("a[data-kw]");
+  if(!a) return;
+  const kw = a.dataset.kw;
+  $("#q").value = kw+" 관련 판례";
+  doSearch(kw+" 관련 판례");
+});
+
+/* ---------- 버튼 ---------- */
+$("#searchBtn").addEventListener("click",()=>doSearch());
+$("#q").addEventListener("keydown",e=>{ if(e.key=="Enter"&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); doSearch(); } });
+$("#clearBtn").addEventListener("click",()=>{ $("#q").value=""; state.keys=[]; state.searchedCases=[]; renderKeys([],[]); elResult.classList.remove("show"); });
+
+/* ---------- 토스트 ---------- */
+let tt;
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove("show"),2200); }
+</script>
+</body>
+</html>
