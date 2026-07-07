@@ -438,9 +438,13 @@ async function openDetail(c){
   requestAnimationFrame(()=>$("#modal").scrollTop=0);
   document.body.style.overflow="hidden";
 
-  let raw = c.rawText;
-  if(!raw && c.id){
-    try{ raw = await mcpCall("get_decision_text",{domain:"precedent",id:c.id}); c.rawText=raw; }catch(e){ raw=""; }
+  let raw = "";
+  if(c.id){
+    // 상세창은 전문(중략 없이) 표시를 위해 full=true 로 조회. 실패 시 검색때 캐시한 요약본으로 폴백.
+    try{ raw = await mcpCall("get_decision_text",{domain:"precedent",id:c.id,full:true}); c.rawText=raw; }
+    catch(e){ raw = c.rawText || ""; }
+  } else {
+    raw = c.rawText || "";
   }
   const full = parseFullDecision(raw||"");
   const head = `<div class="m-sect head">
