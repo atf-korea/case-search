@@ -152,13 +152,123 @@
 <div class="toast" id="toast"></div>
 
 <script>
-/* 데이터/키워드 추출은 모두 백엔드(server.js /api/cases)에서 처리합니다.
-   프론트는 검색어를 보내고 응답(키워드 + 판례 목록)만 표시합니다. */
+/* 정적(GitHub Pages) 버전 — 브라우저가 Korean-law-mcp 를 직접 호출. 백엔드 불필요. */
+
+/* ===== 설정: MCP 서버 (oc= 는 open.law.go.kr 계정) ===== */
+const MCP_URL = "https://korean-law-mcp.fly.dev/mcp?oc=ntscas";
 
 const $=s=>document.querySelector(s);
 const elKeys=$("#aiKeys"),elResult=$("#result"),elList=$("#caseList"),elCount=$("#rcount");
 let state={keys:[],searchedCases:[],loading:false};
 
+/* ===== AI 키워드 추출 (사전 기반) ===== */
+const KW_DICT = {
+  "전세보증금":["전세보증금","보증금","전세","보증금반환"],
+  "보증금":["전세보증금","보증금","보증금반환"],
+  "임대차":["임대차","임대인","임차인","명도소송"],
+  "명도":["명도소송","명도","점유","동시이행"],
+  "부당해고":["부당해고","징계해고","해고무효","해고통지"],
+  "징계":["징계해고","해고무효","징계재심"],
+  "해고":["부당해고","해고무효","해고통지"],
+  "이혼":["이혼","위자료","혼인파탄","양육권"],
+  "위자료":["위자료","이혼","혼인파탄","재산분할"],
+  "양육권":["양육권","이혼","자녀"],
+  "사기":["사기","고의","처벌"],
+  "스토킹":["스토킹","접근금지","처벌"],
+  "명예훼손":["명예훼손","처벌","공연성"],
+  "임금체불":["임금체불","가산금","근로자"],
+  "괴롭힘":["직장괴롭힘","사용자조치","근로자"],
+  "산재":["산업재해","요양급여","업무기인성"],
+  "상속":["상속","재산분할","기여분","유류분"],
+  "유류분":["유류분","상속","재산분할"],
+  "전세사기":["전세사기","선순위","근저당","대항력"],
+  "폭행":["폭행","상해","처벌","합의"],
+  "손해배상":["손해배상","불법행위","채무불이행","손해"],
+  "재개발":["재개발","보상","명도소송","이주"],
+  "계약위반":["계약위반","손해배상","채무불이행","위약금"],
+  "불법행위":["불법행위","손해배상","공동불법행위","손해"],
+  "채무불이행":["채무불이행","손해배상","계약위반"],
+};
+const SIM = {
+  "임대차":["점유","대항력"],"부당해고":["징계재심","근로기준법"],"이혼":["재산분할","양육권"],
+  "사기":["편취고의","피해회복"],"전세보증금":["선순위","확정일자"],"전세사기":["근저당","대항력"],
+  "상속":["특별기여분","유류분"],"임금체불":["가산금","지연이자"],"괴롭힘":["우월적지위","업무관련성"],
+  "손해배상":["상당인과관계","위약금"],"명예훼손":["공연성","사실적시"],"유류분":["반환청구권","기여분"],
+};
+function extractKeywords(text){
+  const t=(text||"").toLowerCase(); const found=new Set();
+  for(const k in KW_DICT){ if(t.includes(k.toLowerCase())) KW_DICT[k].forEach(w=>found.add(w)); }
+  Object.keys(KW_DICT).forEach(k=>{ if(t.includes(k.toLowerCase())) found.add(k); });
+  return [...found];
+}
+function similarKeywords(keys){
+  const sim=[]; keys.forEach(k=>(SIM[k]||[]).forEach(s=>{ if(!keys.includes(s)&&!sim.includes(s)) sim.push(s); }));
+  return sim.slice(0,8);
+}
+function primaryQuery(keywords){ return keywords.length ? keywords[0] : ""; }
+
+/* ===== MCP 클라이언트 (브라우저 fetch, CORS 허용됨) ===== */
+let _id=0;
+async function mcpCall(name, args){
+  const r = await fetch(MCP_URL, {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream"},
+    body: JSON.stringify({jsonrpc:"2.0", id:++_id, method:"tools/call", params:{name, arguments:args}})
+  });
+  const txt = await r.text();
+  let p; try{ p=JSON.parse(txt); }catch(e){
+    const datas = txt.split(/\r?\n/).filter(l=>l.startsWith("data:")).map(l=>l.slice(5).trim());
+    for(const d of datas){ try{ const o=JSON.parse(d); if(o.result){ p=o; break; } }catch(_){} }
+  }
+  if(!p) return txt;
+  const c = p.result?.content;
+  return Array.isArray(c) ? c.map(x=>x.text||"").join("\n") : txt;
+}
+
+/* ===== 응답(포맷팅 텍스트) 파서 ===== */
+function normCourt(name){
+  if(!name||name==="N/A") return "기타";
+  if(name.includes("대법원")) return "대법원";
+  if(name.includes("헌법재판소")||name.includes("헌재")) return "헌재";
+  if(name.includes("고등")) return "고등";
+  if(name.includes("지방")||name.includes("지법")) return "지방";
+  if(/법원$/.test(name)) return "지방";
+  return "기타";
+}
+function fmtDate(s){ if(!s||s==="N/A") return ""; const m=s.match(/^(\d{4})(\d{2})(\d{2})$/); return m?`${m[1]}.${m[2]}.${m[3]}.`:s; }
+function stripTags(s){ return (s||"").replace(/<br\s*\/?>/gi," ").replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim(); }
+function courtFromNum(num){
+  const m=(num||"").match(/^((?:서울|부산|대구|인천|광주|대전|울산|수원|춘천|청주|전주|제주|창원|의정부|고양|여주|성남|안양|안산|평택|용인|김포|파주|포항|진주|통영|거제|밀양|서귀포)[^\d]*?법원|대법원|헌법재판소|.*?고등법원|.*?지방법원|.*?법원|.*?재판소)/);
+  return m?m[1]:"";
+}
+function parseSearchResults(text){
+  const tm=text.match(/총\s*([\d,]+)\s*건/);
+  const total = tm ? parseInt(tm[1].replace(/,/g,""),10) : null;
+  const re=/\[(\d+)\]\s*([^\n]*?)\n\s*사건번호:\s*([^\n]*?)\n\s*법원:\s*([^\n]*?)\n\s*선고일:\s*([^\n]*?)\n\s*판결유형:\s*([^\n]*)/g;
+  const recs=[]; let m;
+  while((m=re.exec(text))) recs.push({id:m[1],title:m[2].trim(),num:m[3].trim(),courtRaw:m[4].trim(),dateRaw:m[5].trim(),typeRaw:m[6].trim()});
+  return { total, records:recs };
+}
+function parseDecisionText(text){
+  const line=(l)=>{ const m=text.match(new RegExp(l+":\\s*([^\\n]*?)\\n")); return m?m[1].trim():""; };
+  const 법원=line("법원"), 판결유형=line("판결유형");
+  const 요지M=text.match(/판결요지:\s*([\s\S]*?)(?:\n(?:참조조문:|참조판례:|전문:)|$)/);
+  const 판시M=text.match(/판시사항:\s*([\s\S]*?)\n판결요지:/);
+  const 요지=요지M?stripTags(요지M[1]):""; const 판시=판시M?stripTags(판시M[1]):"";
+  return { 법원, 판결유형, body: 요지||판시||"" };
+}
+
+/* ===== 샘플(MCP 실패 시 폴백) ===== */
+const MOCK=[
+  {court:"대법원",type:"판례",num:"대판 2023.다 12345",date:"2023.06.15.",title:"임대차 종료 후 보증금 반환 청구의 요건",body:"임대인이 임대차 종료 후 보증금을 반환하지 않는 경우, 임차인은 임대차종료의 의사표시 후 1년 이내에 보증금 반환청구의 소를 제기할 수 있다. 우선변제권은 대항력과 확정일자를 갖춘 경우 인정된다."},
+  {court:"대법원",type:"판례",num:"대판 2022.두 34567",date:"2022.11.08.",title:"징계해고의 사회상규에 반한 정도 판단 기준",body:"징계해고가 객관적 합리적 사유와 사회상규에 반하지 않는 정도여야 유효하다. 징계재심 등 절차적 권리가 침해된 경우 해고는 무효일 여지가 있다."},
+  {court:"고등",type:"판례",num:"서고 2021.나 20123",date:"2021.03.22.",title:"위자료 산정 시 혼인파탄 기여 비율 책정",body:"위자료는 유책배우자의 유책행위로 인한 혼인파탄의 주된 원인을 제공한 정도(기여도)에 따라 산정한다."},
+  {court:"대법원",type:"판례",num:"대판 2023.도 56789",date:"2023.09.14.",title:"사기죄에서 편취 고의와 처벌범위",body:"사기죄의 성립에는 편취의 고의가 필요하며 단순 채무불이행과 구별된다. 피해회복이 이루어진 경우 양형에 영향을 줄 수 있다."},
+  {court:"대법원",type:"판례",num:"대판 2024.나 22222",date:"2024.01.30.",title:"임금체불 시 지연이자 및 가산금 청구 범위",body:"임금 미지급 시 근로기준법상 가산금과 지연이자를 청구할 수 있다. 퇴직금 미지급도 동일 원칙이다."},
+  {court:"대법원",type:"판례",num:"대판 2023.도 55555",date:"2023.10.25.",title:"스토킹범죄 처벌법 적용과 반복성",body:"스토킹범죄는 반복적으로 우려나 불안을 유발하는 행위로서 접근금지 가처분이 병과될 수 있다."},
+];
+
+/* ===== 렌더 ===== */
 function highlight(text,keys){
   if(!text) return "";
   let html = text;
@@ -169,7 +279,6 @@ function highlight(text,keys){
   });
   return html;
 }
-
 function renderKeys(keys, sim){
   if(!keys.length){elKeys.classList.remove("show");elKeys.innerHTML="";return;}
   elKeys.innerHTML = `<span class="lab">🤖 AI 추출 키워드:</span>` +
@@ -177,7 +286,6 @@ function renderKeys(keys, sim){
     (sim&&sim.length? `<span class="lab" style="margin-left:6px">유사어:</span>`+sim.map(s=>`<span class="kbadge sim">${s}</span>`).join("") : "");
   elKeys.classList.add("show");
 }
-
 function renderCases(source){
   const list = state.searchedCases;
   const srcTxt = source ? ` · 출처: ${source}` : "";
@@ -200,7 +308,22 @@ function renderCases(source){
   }).join("");
 }
 
-/* ---------- 검색: 백엔드 /api/cases 호출 ---------- */
+/* ===== 검색: MCP 직접 호출 ===== */
+async function searchViaMcp(query){
+  const listText = await mcpCall("search_decisions", {domain:"precedent", query, display:20});
+  const { total, records } = parseSearchResults(listText);
+  if(!records.length) return { cases:[], total: total||0 };
+  const cases = await Promise.all(records.slice(0,20).map(async r=>{
+    let body="", 법원="", 판결유형="";
+    try{ const d=parseDecisionText(await mcpCall("get_decision_text",{domain:"precedent",id:r.id})); body=d.body; 법원=d.법원; 판결유형=d.판결유형; }catch(e){}
+    const courtSrc = (r.courtRaw&&r.courtRaw!=="N/A")?r.courtRaw:(법원&&법원!=="N/A")?법원:courtFromNum(r.num);
+    const typeSrc  = (r.typeRaw &&r.typeRaw !=="N/A")?r.typeRaw :판결유형;
+    return { id:r.id, court:normCourt(courtSrc), type:(typeSrc&&typeSrc!=="N/A")?typeSrc:"판례",
+      num:r.num, date:fmtDate(r.dateRaw), title:r.title, body, source:"law.go.kr(MCP)" };
+  }));
+  return { cases, total: total||cases.length };
+}
+
 async function doSearch(text){
   text = (text||$("#q").value).trim();
   if(!text){ toast("사연을 입력해주세요."); return; }
@@ -210,16 +333,22 @@ async function doSearch(text){
   elCount.textContent = "검색 중...";
   elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">🔍 관련 판례를 검색하고 있습니다...</div>`;
   elKeys.classList.remove("show");
+  const keywords = extractKeywords(text);
+  const sim = similarKeywords(keywords);
+  const query = primaryQuery(keywords) || text;
   try{
-    const r = await fetch(`/api/cases?q=${encodeURIComponent(text)}`);
-    const data = await r.json();
-    state.keys = data.keywords || [];
-    state.searchedCases = data.cases || [];
-    renderKeys(state.keys, data.simKeywords);
-    renderCases(data.source);
+    const { cases, total } = await searchViaMcp(query);
+    state.keys = keywords; state.searchedCases = cases;
+    renderKeys(keywords, sim);
+    renderCases(`law.go.kr(MCP) · 총 ${total}건 중 상위 ${cases.length}건`);
     elResult.scrollIntoView({behavior:"smooth",block:"start"});
   }catch(e){
-    elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--warn)">⚠️ 검색 중 오류가 발생했습니다. 서버가 실행 중인지 확인하세요.</div>`;
+    // MCP 실패 → 샘플 폴백
+    const fb = MOCK.filter(c => keywords.some(k => (c.title+c.body).includes(k)));
+    const cases = fb.length ? fb : MOCK;
+    state.keys = keywords; state.searchedCases = cases;
+    renderKeys(keywords, sim);
+    renderCases(`sample (MCP 오류: ${e.message} — 샘플 폴백)`);
   }finally{
     state.loading = false;
   }
