@@ -52,8 +52,27 @@
   .result.show{display:block;animation:fade .3s ease}
   @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
   .rcount{color:var(--muted);font-size:13px;margin-bottom:14px;text-align:right}
-  .case{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,30,60,.04);transition:.15s}
+  .case{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,30,60,.04);transition:.15s;cursor:pointer}
   .case:hover{border-color:#cfd9f5;box-shadow:var(--shadow)}
+  .case:active{transform:scale(.997)}
+  .case .cmore{margin-top:10px;font-size:12.5px;color:var(--brand);font-weight:600;display:flex;align-items:center;gap:4px}
+  .case .cmore .arr{transition:.15s}
+
+  /* Detail modal */
+  .overlay{position:fixed;inset:0;background:rgba(20,30,60,.5);z-index:90;display:none}
+  .overlay.show{display:block;animation:fade .2s ease}
+  .modal{position:fixed;top:0;right:0;height:100%;width:min(640px,100%);background:var(--card);z-index:91;transform:translateX(100%);transition:transform .25s ease;overflow-y:auto;box-shadow:-10px 0 40px rgba(0,0,0,.18)}
+  .modal.show{transform:translateX(0)}
+  .m-head{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;align-items:center;gap:10px;z-index:2}
+  .m-head .m-title{font-weight:800;font-size:15.5px;flex:1;color:var(--brand-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .m-close{font-size:24px;line-height:1;width:34px;height:34px;border-radius:8px;border:1px solid var(--line);color:#4a5160;display:flex;align-items:center;justify-content:center}
+  .m-close:hover{background:var(--soft)}
+  .m-body{padding:20px}
+  .m-sect{margin-bottom:18px}
+  .m-sect h4{font-size:12.5px;font-weight:800;color:var(--brand-dark);margin-bottom:6px;letter-spacing:.2px}
+  .m-sect p{font-size:14px;color:#3a4150;white-space:pre-wrap;word-break:break-word;line-height:1.7}
+  .m-sect.head .ctitle{font-size:18px;margin:10px 0 6px}
+  .m-sect.head .cnum{font-size:13.5px}
   .case-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .ctag{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:6px;letter-spacing:.2px}
   .ctag.대법원{background:#ffe9e6;color:#c0392b}
@@ -148,6 +167,15 @@
     <div class="copyright">© 2026 판례검색 AI. 참고용이며 법적 자문을 대체하지 않습니다. 데이터 출처: 국가법령정보센터(law.go.kr)</div>
   </div>
 </footer>
+
+<div class="overlay" id="overlay"></div>
+<aside class="modal" id="modal" role="dialog" aria-modal="true" aria-label="판례 상세">
+  <div class="m-head">
+    <span class="m-title" id="mTitle">판례 상세</span>
+    <button class="m-close" id="mClose" aria-label="닫기">&times;</button>
+  </div>
+  <div class="m-body" id="mBody"></div>
+</aside>
 
 <div class="toast" id="toast"></div>
 
@@ -257,6 +285,21 @@ function parseDecisionText(text){
   const 요지=요지M?stripTags(요지M[1]):""; const 판시=판시M?stripTags(판시M[1]):"";
   return { 법원, 판결유형, body: 요지||판시||"" };
 }
+/* 상세창용: 응답 전문을 라벨(법원/판결유형/판시사항/판결요지/참조조문/참조판례/전문)별로 분리 */
+function parseFullDecision(text){
+  const labels=["법원","판결유형","판시사항","판결요지","참조조문","참조판례","전문"];
+  const out={};
+  const pos=labels.map(l=>({l,i:text.indexOf(l+":")})).filter(p=>p.i>=0).sort((a,b)=>a.i-b.i);
+  pos.forEach((p,idx)=>{
+    const start=p.i+p.l.length+1;
+    const end=idx+1<pos.length?pos[idx+1].i:text.length;
+    let val=text.slice(start,end).trim();
+    if(p.l!=="전문") val=stripTags(val);
+    out[p.l]=val;
+  });
+  return out;
+}
+function escapeHtml(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
 /* ===== 샘플(MCP 실패 시 폴백) ===== */
 const MOCK=[
@@ -294,9 +337,9 @@ function renderCases(source){
     elList.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">📭 일치하는 판례가 없습니다. 다른 사연으로 다시 검색해 보세요.</div>`;
     return;
   }
-  elList.innerHTML = list.map(c=>{
+  elList.innerHTML = list.map((c,idx)=>{
     const body = highlight(c.body, state.keys);
-    return `<div class="case">
+    return `<div class="case" data-idx="${idx}">
       <div class="case-top">
         <span class="ctag ${c.court}">${c.court}</span>
         <span class="ctype">${c.type}</span>
@@ -304,6 +347,7 @@ function renderCases(source){
       <div class="ctitle">${c.title}</div>
       <span class="cnum">${c.num}</span><span class="cdate">${c.date}</span>
       <div class="cbody">${body}</div>
+      <div class="cmore">📄 판례 상세보기 <span class="arr">›</span></div>
     </div>`;
   }).join("");
 }
@@ -314,12 +358,12 @@ async function searchViaMcp(query){
   const { total, records } = parseSearchResults(listText);
   if(!records.length) return { cases:[], total: total||0 };
   const cases = await Promise.all(records.slice(0,20).map(async r=>{
-    let body="", 법원="", 판결유형="";
-    try{ const d=parseDecisionText(await mcpCall("get_decision_text",{domain:"precedent",id:r.id})); body=d.body; 법원=d.법원; 판결유형=d.판결유형; }catch(e){}
+    let body="", 법원="", 판결유형="", raw="";
+    try{ raw=await mcpCall("get_decision_text",{domain:"precedent",id:r.id}); const d=parseDecisionText(raw); body=d.body; 법원=d.법원; 판결유형=d.판결유형; }catch(e){}
     const courtSrc = (r.courtRaw&&r.courtRaw!=="N/A")?r.courtRaw:(법원&&법원!=="N/A")?법원:courtFromNum(r.num);
     const typeSrc  = (r.typeRaw &&r.typeRaw !=="N/A")?r.typeRaw :판결유형;
     return { id:r.id, court:normCourt(courtSrc), type:(typeSrc&&typeSrc!=="N/A")?typeSrc:"판례",
-      num:r.num, date:fmtDate(r.dateRaw), title:r.title, body, source:"law.go.kr(MCP)" };
+      num:r.num, date:fmtDate(r.dateRaw), title:r.title, body, rawText:raw, source:"law.go.kr(MCP)" };
   }));
   return { cases, total: total||cases.length };
 }
@@ -383,6 +427,58 @@ $("#clearBtn").addEventListener("click",()=>{ $("#q").value=""; state.keys=[]; s
 /* ---------- 토스트 ---------- */
 let tt;
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove("show"),2200); }
+
+/* ---------- 판례 상세창 ---------- */
+async function openDetail(c){
+  if(!c) return;
+  $("#mTitle").textContent = c.title || "판례 상세";
+  $("#mBody").innerHTML = `<div style="text-align:center;padding:50px 20px;color:var(--muted)">⏳ 판례 전문을 불러오는 중...</div>`;
+  $("#overlay").classList.add("show");
+  $("#modal").classList.add("show");
+  requestAnimationFrame(()=>$("#modal").scrollTop=0);
+  document.body.style.overflow="hidden";
+
+  let raw = c.rawText;
+  if(!raw && c.id){
+    try{ raw = await mcpCall("get_decision_text",{domain:"precedent",id:c.id}); c.rawText=raw; }catch(e){ raw=""; }
+  }
+  const full = parseFullDecision(raw||"");
+  const head = `<div class="m-sect head">
+    <div class="case-top"><span class="ctag ${c.court}">${c.court}</span><span class="ctype">${c.type}</span></div>
+    <div class="ctitle">${escapeHtml(c.title)}</div>
+    <div><span class="cnum">${escapeHtml(c.num)}</span><span class="cdate">${escapeHtml(c.date)}</span></div>
+  </div>`;
+  const sec=(label,title)=> full[label]? `<div class="m-sect"><h4>${title}</h4><p>${escapeHtml(full[label])}</p></div>`:"";
+  let sections =
+    sec("판시사항","📌 판시사항") +
+    sec("판결요지","💡 판결요지") +
+    sec("참조조문","📋 참조조문") +
+    sec("참조판례","📚 참조판례") +
+    sec("전문","📄 전문");
+  if(!sections && c.body){
+    sections = `<div class="m-sect"><h4>💡 판결요지</h4><p>${highlight(c.body,state.keys)}</p></div>`;
+  }
+  if(raw && !sections){
+    sections = `<div class="m-sect"><p>${escapeHtml(raw)}</p></div>`;
+  }
+  if(!raw && !c.body){
+    sections = `<div class="m-sect"><p style="color:var(--muted)">상세 내용을 불러오지 못했습니다.</p></div>`;
+  }
+  $("#mBody").innerHTML = head + sections;
+}
+function closeDetail(){
+  $("#overlay").classList.remove("show");
+  $("#modal").classList.remove("show");
+  document.body.style.overflow="";
+}
+elList.addEventListener("click",e=>{
+  const card=e.target.closest(".case[data-idx]");
+  if(!card) return;
+  openDetail(state.searchedCases[+card.dataset.idx]);
+});
+$("#mClose").addEventListener("click",closeDetail);
+$("#overlay").addEventListener("click",closeDetail);
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeDetail(); });
 </script>
 </body>
 </html>
